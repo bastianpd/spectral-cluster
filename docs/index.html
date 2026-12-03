@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="pt"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spectral Clustering — explicação interativa</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🕸️</text></svg>">
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,600&family=IBM+Plex+Sans:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f6f7f9;--panel:#fff;--ink:#14213d;--mute:#5b6478;--line:#d9dde6;--c0:#0f8b8d;--c1:#d98a1f;--c2:#6a4c93;--edge:20,33,61;}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#10141f;--panel:#171d2c;--ink:#e8ecf5;--mute:#9aa4bb;--line:#2c3550;--c0:#35c2c4;--c1:#f0b04e;--c2:#a98be0;--edge:232,236,245;}}
+*{box-sizing:border-box}html{scroll-padding-top:90px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "IBM Plex Sans",system-ui,sans-serif;padding-top:env(safe-area-inset-top,0)}
+main{max-width:1060px;margin:0 auto;padding:0 20px 80px}
+h1,h2{font-family:Newsreader,Georgia,serif;font-weight:600;line-height:1.15}
+h1{font-size:clamp(2.2rem,5vw,3.4rem);margin:48px 0 12px}h2{font-size:1.7rem;margin:56px 0 6px}
+p{max-width:68ch}.lead{font-size:1.15rem;color:var(--mute)}
+#bar{position:sticky;top:0;z-index:5;background:var(--panel);border-bottom:1px solid var(--line);padding:10px 20px}
+#bar div{max-width:1060px;margin:0 auto;display:flex;gap:18px;flex-wrap:wrap;align-items:center}
+label{font-size:.9rem;color:var(--mute)}select,input[type=range]{accent-color:var(--c0)}
+select{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font:inherit}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-top:14px}
+figure{margin:0;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px}
+figcaption{font-size:.88rem;color:var(--mute);margin-top:4px}canvas{width:100%;aspect-ratio:1.25;display:block}
+table{border-collapse:collapse;width:100%;background:var(--panel);font-size:.95rem}
+th,td{padding:8px 12px;border-bottom:1px solid var(--line);text-align:right}th:first-child,td:first-child{text-align:left}
+tr.hl td{font-weight:600;color:var(--c0)}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 16px;margin-top:10px}
+summary{cursor:pointer;font-weight:500}code,.m{font-family:ui-monospace,Menlo,monospace;font-size:.92em}
+.k{background:var(--panel);border-left:4px solid var(--c1);padding:10px 16px;margin-top:14px;max-width:68ch}
+a{color:var(--c0)}:focus-visible{outline:2px solid var(--c0);outline-offset:2px}
+</style></head><body>
+<div id="bar"><div>
+<label>Dados <select id="ds"></select></label>
+<label>σ/σ₀ = <b id="qv">1</b> <input id="q" type="range" min="0" max="3" step="1" value="1" aria-label="largura de banda"></label>
+<label>Laplaciano <select id="kind"><option value="unnorm">L = D − W</option><option value="sym" selected>L_sym (normalizado)</option></select></label>
+</div></div>
+<main>
+<h1>Spectral Clustering, passo a passo</h1>
+<p class="lead">Como agrupar pontos que o K-means não consegue separar? Em vez de olhar para <em>distâncias aos centros</em>, olhamos para <em>quem está ligado a quem</em>. Mexe nos controlos acima: todos os gráficos mudam em conjunto.</p>
+
+<h2>1. O problema</h2>
+<p>Dados <span class="m">X ∈ ℝ^(N×d)</span> sem etiquetas, queremos <span class="m">K</span> grupos. O K-means e o GMM assumem grupos “redondos”. Nas luas e nos círculos falham (ARI ≈ 0.5 e 0).</p>
+<div class="row"><figure><canvas id="c_true"></canvas><figcaption>Referência (só para avaliar)</figcaption></figure>
+<figure><canvas id="c_km"></canvas><figcaption id="t_km">K-means</figcaption></figure>
+<figure><canvas id="c_gmm"></canvas><figcaption id="t_gmm">GMM</figcaption></figure></div>
+
+<h2>2. Transformar pontos num grafo</h2>
+<p>Cada ponto é um nó; a aresta entre <span class="m">i</span> e <span class="m">j</span> pesa <span class="m">W<sub>ij</sub> = exp(−‖xᵢ−xⱼ‖² / 2σ²)</span>. Desenhamos as ligações com <span class="m">W &gt; 0.5</span>. <b>σ pequeno</b>: grafo desligado, nós isolados. <b>σ grande</b>: tudo ligado a tudo e a estrutura perde-se.</p>
+<div class="row"><figure style="grid-column:span 2"><canvas id="c_graph"></canvas><figcaption id="t_graph"></figcaption></figure>
+<div class="k" id="t_deg"></div></div>
+
+<h2>3. Suavidade no grafo</h2>
+<p><span class="m">uᵀLu = ½ Σ W<sub>ij</sub>(uᵢ−uⱼ)²</span> é pequeno quando <span class="m">u</span> muda pouco entre nós fortemente ligados. Um bom corte separa grupos sem cortar arestas fortes.</p>
+<div class="k" id="t_smooth"></div>
+
+<h2>4. Valores próprios e eigengap</h2>
+<p>A relaxação <span class="m">min tr(UᵀLU) s.t. UᵀU = I</span> é resolvida pelos <b>K menores</b> valores próprios. Um salto grande depois do K-ésimo (linha tracejada) indica que o grafo tem K blocos quase desligados.</p>
+<div class="row"><figure><canvas id="c_eig"></canvas><figcaption id="t_eig"></figcaption></figure>
+<div class="k" id="t_gap"></div></div>
+
+<h2>5. O embedding espectral e o resultado</h2>
+<p>As linhas de <span class="m">U ∈ ℝ^(N×K)</span> são as novas coordenadas de cada ponto; aí os grupos ficam compactos e o K-means resolve. Em baixo: o embedding e o resultado de volta no espaço original.</p>
+<div class="row"><figure><canvas id="c_emb"></canvas><figcaption id="t_emb"></figcaption></figure>
+<figure><canvas id="c_res"></canvas><figcaption id="t_res"></figcaption></figure></div>
+
+<h2>6. Resultados no σ escolhido</h2>
+<table id="tab"></table>
+<p style="font-size:.9rem;color:var(--mute)">ARI/AMI são só avaliação externa. Não são critério para escolher σ numa situação real: aí usa-se eigengap, conectividade e estabilidade.</p>
+
+<h2>7. Derivação em resumo</h2>
+<details><summary>Identidade da forma quadrática e L semidefinida positiva</summary><p>uᵀLu = Σᵢ dᵢuᵢ² − Σᵢⱼ Wᵢⱼuᵢuⱼ = ½ Σᵢⱼ Wᵢⱼ(uᵢ−uⱼ)² ≥ 0. L1 = d − d = 0, logo 0 é valor próprio.</p></details>
+<details><summary>Do corte ao traço</summary><p>Com H<sub>ic</sub> = 1/√|C<sub>c</sub>|: HᵀH = I e tr(HᵀLH) = Σ<sub>c</sub> cut(C<sub>c</sub>, C̄<sub>c</sub>)/|C<sub>c</sub>|. Relaxa-se H para qualquer U com UᵀU = I.</p></details>
+<details><summary>Lagrange e porquê os menores</summary><p>∇<sub>U</sub>[tr(UᵀLU) − tr(Λ(UᵀU−I))] = 2LU − 2UΛ = 0 ⇒ LU = UΛ. O traço vale a soma dos valores próprios escolhidos; minimizar ⇒ os K menores (Ky Fan).</p></details>
+<details><summary>L_sym e normalização das linhas</summary><p>Com VᵀDV = I e V = D^(−1/2)U obtém-se L_sym = I − D^(−1/2)WD^(−1/2). Normalizam-se as linhas de U antes do K-means para que nós de grau diferente fiquem à mesma escala.</p></details>
+<p style="margin-top:28px">Código completo e verificações numéricas: <code>notebooks/spectral_clustering.ipynb</code> · Referência: von Luxburg (2007), <a href="https://arxiv.org/abs/0711.0189">arXiv:0711.0189</a>.</p>
+</main>
+<script src="data.js"></script>
+<script>
+const $=id=>document.getElementById(id),COL=['#0f8b8d','#d98a1f','#6a4c93'];
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const cc=()=>[css('--c0'),css('--c1'),css('--c2')];
+const f=(v,n=3)=>Number(v).toFixed(n);
+DATA.forEach((d,i)=>$('ds').add(new Option(d.name,i)));
+function prep(cv){const r=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;cv.width=w*r;cv.height=h*r;const g=cv.getContext('2d');g.scale(r,r);g.clearRect(0,0,w,h);return[g,w,h]}
+function scatter(id,P,lab,edges){const[g,w,h]=prep($(id)),cs=cc(),pad=12;
+ const xs=P.map(p=>p[0]),ys=P.map(p=>p[1]),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+ const sx=x=>pad+(x-x0)/(x1-x0||1)*(w-2*pad),sy=y=>h-pad-(y-y0)/(y1-y0||1)*(h-2*pad);
+ if(edges){g.strokeStyle='rgba('+css('--edge')+',.07)';g.lineWidth=1;g.beginPath();edges.forEach(([a,b])=>{g.moveTo(sx(P[a][0]),sy(P[a][1]));g.lineTo(sx(P[b][0]),sy(P[b][1]))});g.stroke()}
+ P.forEach((p,i)=>{g.fillStyle=cs[lab[i]%3];g.beginPath();g.arc(sx(p[0]),sy(p[1]),3.2,0,7);g.fill()})}
+function eigplot(id,vals,K){const[g,w,h]=prep($(id)),m=34,mx=Math.max(...vals)||1,x=i=>m+i*(w-m-10)/9,y=v=>h-m-v/mx*(h-m-12);
+ g.strokeStyle=css('--line');g.beginPath();g.moveTo(m,h-m);g.lineTo(w-8,h-m);g.moveTo(m,h-m);g.lineTo(m,8);g.stroke();
+ g.setLineDash([5,4]);g.strokeStyle=css('--c1');g.beginPath();g.moveTo((x(K-1)+x(K))/2,8);g.lineTo((x(K-1)+x(K))/2,h-m);g.stroke();g.setLineDash([]);
+ g.strokeStyle=css('--c0');g.lineWidth=2;g.beginPath();vals.forEach((v,i)=>i?g.lineTo(x(i),y(v)):g.moveTo(x(i),y(v)));g.stroke();
+ g.fillStyle=css('--ink');g.font='11px sans-serif';vals.forEach((v,i)=>{g.beginPath();g.arc(x(i),y(v),3.5,0,7);g.fill();g.fillText(i+1,x(i)-3,h-m+14)});g.fillText('0',m-12,h-m);g.fillText(f(mx,2),2,16)}
+const Wcache={};
+function W(d,q){const k=d.name+q;if(Wcache[k])return Wcache[k];const s=q*d.sigma0,n=d.X.length,M=[];
+ for(let i=0;i<n;i++){M[i]=new Float32Array(n);for(let j=0;j<n;j++)if(i!=j){const a=d.X[i][0]-d.X[j][0],b=d.X[i][1]-d.X[j][1];M[i][j]=Math.exp(-(a*a+b*b)/(2*s*s))}}return Wcache[k]=M}
+function quad(M,u){let s=0;for(let i=0;i<u.length;i++)for(let j=0;j<u.length;j++)s+=M[i][j]*(u[i]-u[j])**2;return s/2}
+function render(){
+ const d=DATA[$('ds').value],e=d.sweep[$('q').value],kind=$('kind').value,r=e[kind],q=e.ratio;$('qv').textContent=q;
+ scatter('c_true',d.X,d.y);
+ scatter('c_km',d.X,d.kmeans.labels);$('t_km').textContent='K-means (ARI '+f(d.kmeans.ari,2)+')';
+ scatter('c_gmm',d.X,d.gmm.labels);$('t_gmm').textContent='GMM (ARI '+f(d.gmm.ari,2)+')';
+ const M=W(d,q),n=d.X.length,E=[];let nE=0;for(let i=0;i<n;i++)for(let j=i+1;j<n;j++)if(M[i][j]>.5)E.push([i,j]);
+ scatter('c_graph',d.X,d.y,E);$('t_graph').textContent='σ = '+f(q*d.sigma0)+' · '+E.length+' arestas com W > 0.5';
+ $('t_deg').innerHTML='<b>Graus</b>: mínimo '+f(r.dmin,4)+', máximo '+f(r.dmax,1)+'.<br>'+(r.zero?'<b>'+r.zero+' nó(s) com grau ≈ 0</b> (isolados): o código avisa e evita a divisão por zero.':'Nenhum nó isolado.');
+ const u=d.y.map(v=>v==0?1:0),rnd=u.map((_,i)=>((i*7919)%13<6)?1:0),mean=a=>a.reduce((s,v)=>s+v)/a.length,c=a=>{const m=mean(a);return a.map(v=>v-m)},nrm=a=>a.reduce((s,v)=>s+v*v,0);
+ const qa=quad(M,u)/nrm(c(u)),qb=quad(M,rnd)/nrm(c(rnd));
+ $('t_smooth').innerHTML='Quociente uᵀLu / ‖u−ū‖²<br>• Grupo 0 vs resto (referência): <b>'+f(qa,2)+'</b><br>• Divisão arbitrária de pontos: <b>'+f(qb,2)+'</b><br>Quanto menor, menos arestas fortes são cortadas. Compara com σ diferentes.';
+ eigplot('c_eig',r.eig,d.K);$('t_eig').textContent='10 menores valores próprios de '+(kind=='sym'?'L_sym':'L')+'; K = '+d.K;
+ $('t_gap').innerHTML='λ<sub>'+d.K+'</sub> = '+f(r.eig[d.K-1],4)+'<br>λ<sub>'+(d.K+1)+'</sub> = '+f(r.eig[d.K],4)+'<br><b>eigengap = '+f(r.gap,4)+'</b><br>Estabilidade do K-means no embedding (ARI entre conjuntos de sementes): '+f(r.stab,2);
+ scatter('c_emb',r.emb,r.labels);$('t_emb').textContent='Embedding (colunas '+(d.K==3?'2 e 3':'1 e 2')+' de U)'+(kind=='sym'?', linhas normalizadas':'');
+ scatter('c_res',d.X,r.labels);$('t_res').textContent='Clusters no espaço original · ARI '+f(r.ari,2)+' · AMI '+f(r.ami,2);
+ const rows=[['K-means (raw)',d.kmeans],['GMM',d.gmm],['Espectral L',e.unnorm],['Espectral L_sym',e.sym]];
+ $('tab').innerHTML='<tr><th>Método (σ/σ₀='+q+')</th><th>ARI</th><th>AMI</th></tr>'+rows.map(([n,v],i)=>'<tr'+(i==(kind=='sym'?3:2)?' class="hl"':'')+'><td>'+n+'</td><td>'+f(v.ari)+'</td><td>'+f(v.ami)+'</td></tr>').join('')}
+['ds','q','kind'].forEach(i=>$(i).addEventListener('input',render));addEventListener('resize',render);render();
+</script></body></html>
